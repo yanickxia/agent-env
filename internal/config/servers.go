@@ -29,6 +29,7 @@ type Server struct {
 	Args              []string
 	Agents            []string
 	Profiles          []string
+	OS                []string
 	Global            bool
 	Env               []KV
 	Headers           []KV
@@ -168,6 +169,10 @@ func parseServerEntry(entry map[string]any, manifestPath string, order tableOrde
 	if err != nil {
 		return Server{}, err
 	}
+	allowedOS, err := normalizeOS(entry["os"], "server: "+name)
+	if err != nil {
+		return Server{}, err
+	}
 	command, err := optionalStringField(entry, "command", name)
 	if err != nil {
 		return Server{}, err
@@ -231,6 +236,7 @@ func parseServerEntry(entry map[string]any, manifestPath string, order tableOrde
 		Args:              expandAll(args, resolve),
 		Agents:            CanonicalAgents(agents),
 		Profiles:          normalizedProfiles,
+		OS:                allowedOS,
 		Global:            global,
 		Env:               expandKV(environ, resolve),
 		Headers:           expandKV(headers, resolve),

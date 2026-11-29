@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -357,13 +358,13 @@ type skillDecl struct {
 
 // declaredFor returns the skills and MCP servers the current context would
 // install for provider in one scope, mirroring the apply gating exactly:
-// global entries always, repo-level entries gated by profile/name/agents.
+// all entries gated by OS, repo-level entries also by profile/name/agents.
 func (r *lsRunner) declaredFor(provider string, global bool) ([]skillDecl, []string) {
 	skills := []skillDecl{}
 	servers := []string{}
 
 	for _, entry := range r.entries {
-		if entry.Global != global {
+		if entry.Global != global || !config.MatchesOS(entry.OS, runtime.GOOS) {
 			continue
 		}
 		if !global {
@@ -399,7 +400,7 @@ func (r *lsRunner) declaredFor(provider string, global bool) ([]skillDecl, []str
 	}
 
 	for _, s := range r.servers {
-		if s.Global != global {
+		if s.Global != global || !config.MatchesOS(s.OS, runtime.GOOS) {
 			continue
 		}
 		if !global {

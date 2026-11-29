@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -497,6 +498,9 @@ func (r *runner) processManifest(mode string) error {
 	entryCount := 0
 
 	for _, row := range r.servers {
+		if !config.MatchesOS(row.OS, runtime.GOOS) {
+			continue
+		}
 		if !r.nameMatches(row.Name) {
 			continue
 		}
@@ -702,7 +706,7 @@ func (r *runner) userEntriesAll(agent string) []config.Server {
 	out := []config.Server{}
 	seen := map[string]bool{}
 	for _, s := range r.servers {
-		if !s.Global {
+		if !s.Global || !config.MatchesOS(s.OS, runtime.GOOS) {
 			continue
 		}
 		if !containsString(s.Agents, agent) {

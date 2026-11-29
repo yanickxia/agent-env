@@ -24,8 +24,8 @@ const ctrlChars = "\t\n\r\x1c" + SepGS + SepRS + SepUS
 var kebabRe = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 // GlobalProfile is the reserved profile keyword that marks an entry as global
-// (the former scope = "user"): it installs unconditionally and ignores the
-// repo profile selection. It cannot be selected in .agent-env.toml or --profile.
+// (the former scope = "user"): it ignores repo profile selection, but still
+// respects its OS allowlist. It cannot be selected in .agent-env.toml or --profile.
 const GlobalProfile = "global"
 
 // IsGlobalProfile reports whether a profile name is the reserved global keyword.
@@ -90,6 +90,7 @@ type Install struct {
 	SkillsRaw string
 	Agents    []string
 	Skills    []string
+	OS        []string
 
 	Mode string
 
@@ -229,6 +230,10 @@ func parseInstall(e any, manifestPath string) (Install, error) {
 	if err != nil {
 		return Install{}, err
 	}
+	allowedOS, err := normalizeOS(entry["os"], source)
+	if err != nil {
+		return Install{}, err
+	}
 
 	name := ""
 	if nv, ok := entry["name"]; ok && nv != nil {
@@ -249,6 +254,7 @@ func parseInstall(e any, manifestPath string) (Install, error) {
 		SkillsRaw:   skillsRaw,
 		Agents:      splitTrimNonEmpty(agentsRaw),
 		Skills:      splitTrimNonEmpty(skillsRaw),
+		OS:          allowedOS,
 		Mode:        mode,
 		ProfilesRaw: profilesRaw,
 		Profiles:    profiles,

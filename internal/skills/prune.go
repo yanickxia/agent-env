@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -56,8 +57,8 @@ type activeEntry struct {
 // active for the target scope. It deliberately ignores the CLI --agent/--skill
 // narrowing filters: those only restrict what gets (re)installed, they must
 // never make a declared entry look retired and cause its store to be deleted.
-// Global entries are always active in a global run; repo-level entries are
-// gated by the effective profiles/names and the repo config's agents. Inline
+// All entries are gated by OS. Global entries are otherwise always active in a
+// global run; repo-level entries are gated by profiles/names and repo agents. Inline
 // project entries are active without selectors, exactly as in apply.
 func (r *runner) pruneActiveEntries(globalScope bool) ([]activeEntry, error) {
 	entries, err := config.LoadProjectInstalls(r.opts.ManifestPath, r.repo)
@@ -66,7 +67,7 @@ func (r *runner) pruneActiveEntries(globalScope bool) ([]activeEntry, error) {
 	}
 	active := []activeEntry{}
 	for _, entry := range entries {
-		if entry.Global != globalScope {
+		if entry.Global != globalScope || !config.MatchesOS(entry.OS, runtime.GOOS) {
 			continue
 		}
 		if !entry.Global {

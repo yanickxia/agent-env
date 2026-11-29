@@ -127,7 +127,7 @@ func Run(opts Options, f Filters) error {
 		return unknownNameError(opts, unknown)
 	}
 	for _, name := range globals {
-		fmt.Fprintf(opts.Stdout, "note: %s is global, installs everywhere; nothing to record\n", name)
+		fmt.Fprintf(opts.Stdout, "note: %s is global; nothing to record\n", name)
 	}
 
 	repoConfigPath := opts.RepoConfigPath

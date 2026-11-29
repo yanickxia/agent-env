@@ -248,7 +248,7 @@ func TestSkillsAddGlobalEntryNotesButDoesNotRecord(t *testing.T) {
 	if _, statErr := os.Stat(f.repo); !os.IsNotExist(statErr) {
 		t.Fatalf("global entry must not be recorded in the repo config")
 	}
-	if out := f.stdout.String(); !strings.Contains(out, "note: vision is global, installs everywhere; nothing to record") {
+	if out := f.stdout.String(); !strings.Contains(out, "note: vision is global; nothing to record") {
 		t.Fatalf("want global note, got:\n%s", out)
 	}
 	if got := f.npxCalls(); got != 1 {

@@ -3,6 +3,7 @@ package skills
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -144,6 +145,9 @@ func (r *runner) processManifest(mode string) error {
 
 	for _, entry := range entries {
 		entryCount++
+		if !config.MatchesOS(entry.OS, runtime.GOOS) {
+			continue
+		}
 		source := config.ExpandSource(r.opts.Home, strings.TrimSpace(entry.Source))
 
 		if !entry.Global && entry.RepoPath == "" {
@@ -354,7 +358,7 @@ func (r *runner) resolveManifest(mode string) error {
 
 	printed := 0
 	for _, entry := range entries {
-		if entry.Global {
+		if entry.Global || !config.MatchesOS(entry.OS, runtime.GOOS) {
 			continue
 		}
 		named := entry.Name != "" && stringInList(r.effectiveNames, entry.Name)

@@ -19,11 +19,13 @@ team = "local"
 source = "./skills"
 name = "local"
 skills = ["one", "two"]
+os = ["linux", "darwin", "windows"]
 env = { API_KEY = "${TOKEN}" }
 post_install = ["npm install -g one", { run = "npm install -g two", if_missing = "two" }]
 [[servers]]
 name = "local"
 command = "./bin/mcp"
+os = ["linux", "darwin", "windows"]
 args = ["${TOKEN}"]
 headers = { "X-Token" = "${TOKEN}" }
 env = { Z = "z", A = "a" }

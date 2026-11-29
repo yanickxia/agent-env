@@ -18,9 +18,11 @@ func TestAddPreservesInlineConfigAndRelativePaths(t *testing.T) {
 [[installs]]
 source = "./local-skills"
 skills = ["local-skill"]
+os = ["linux", "darwin", "windows"]
 [[servers]]
 name = "local-server"
 command = "./bin/local-server"
+os = ["linux", "darwin", "windows"]
 env = { API_KEY = "${TOKEN}" }
 `
 				f.write(f.repo, body)

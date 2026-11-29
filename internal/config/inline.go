@@ -21,7 +21,7 @@ func (c *RepoConfig) loadInlineEntries(raw map[string]any, md toml.MetaData) err
 		return err
 	}
 	if val, ok := raw["installs"]; ok {
-		if err := validateInlineKeys(val, "installs", path, "source name agents skills mode profiles post_install installer env"); err != nil {
+		if err := validateInlineKeys(val, "installs", path, "source name agents skills mode profiles os post_install installer env"); err != nil {
 			return err
 		}
 		entries, err := parseInstalls(val, path)
@@ -42,7 +42,7 @@ func (c *RepoConfig) loadInlineEntries(raw map[string]any, md toml.MetaData) err
 		c.Installs = entries
 	}
 	if val, ok := raw["servers"]; ok {
-		if err := validateInlineKeys(val, "servers", path, "name type command url args agents profiles env headers env_vars bearer_token_env_var startup_timeout_sec"); err != nil {
+		if err := validateInlineKeys(val, "servers", path, "name type command url args agents profiles os env headers env_vars bearer_token_env_var startup_timeout_sec"); err != nil {
 			return err
 		}
 		entries, err := parseServerEntries(val, path, md, nil)

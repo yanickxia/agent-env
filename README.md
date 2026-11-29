@@ -281,7 +281,7 @@ agent-env mcp add NAME...   [--dry-run]    # NAME 匹配 [[servers]] 的 name �
 - **语义 = 记录 + 安装**：name 解析 → 合并进 repo 配置 `names`（文件不存在则创建；已有 profiles/names/agents/mode/vars 原样保留、去重保序、原子写）→ 跑 `skills apply --non-interactive --skip-unchanged` / `mcp apply --non-interactive`。新条目装上、已装的靠 stamp 跳过；重复 add 幂等（names 不新增、stamp skip、不重跑安装）。
 - **多 name 一次传入**（支持逗号分隔）：`add a b c`。**先全部解析再变更**——任一未知 name 整体失败（rc=1），报错列出当前可用 name 清单，零副作用。
 - **仅 repo 内可用**：非 git repo cwd（或 `--no-repo`）→ rc=1 并提示全局条目用 `apply --no-repo`。
-- **global 条目特例**：profiles 含 `global` 的条目本就全局生效——打印 `note: <name> is global, installs everywhere; nothing to record`，不写入 names（也不创建空配置），安装照常执行。
+- **global 条目特例**：profiles 含 `global` 的条目本就全局生效——打印 `note: <name> is global; nothing to record`，不写入 names（也不创建空配置），安装仍按条目的 OS 限制执行。
 - **`--dry-run`**：打印将写入的 `.agent-env.toml` 完整内容与安装动作预览，零落盘、零安装、零 stamp。
 - 安装失败**不回滚记录**（与 apply 语义一致：npx 失败只报 stderr、不写 stamp，下次 apply 重试）。
 
@@ -352,6 +352,33 @@ agent-env skills resolve              # 包含内联 skills 及其定义文件�
 - **独立使用**：有内联定义时，可以没有全局 config.toml，也可以缺少全局清单中的某一个域；顶层 apply/dry-run 都能运行。若没有全局 `servers` 表，不会改动已有的用户级 MCP 配置；显式的全局 `servers = []` 则仍表示清理全局托管配置。`list` / `profiles` / `mcp upsert-stdin` 仍只读取全局清单。
 - **安全边界**：目录配置禁止 `profiles = ["global"]` 与 `scope`；内联 skills 来源和 MCP 命令本身需要信任（npx 会下载并安装 skill 内容，MCP 命令会被 agent 启动）。内联条目的 `post_install` 是唯一在 **apply 时同步执行**任意命令的字段，因此默认跳过，需显式 `--allow-hooks`（见下节）。执行 apply 前应审查仓库及祖先目录的配置，建议先 dry-run。
 
+### 按操作系统安装 skills / MCP
+
+全局 `config.toml` 与目录 `.agent-env.toml` 的 `[[installs]]`、`[[servers]]` 都支持可选的 `os` 字段。按运行 `agent-env` 的操作系统自动筛选，无需为每台机器维护不同清单：
+
+```toml
+[[installs]]
+name = "macos-skills"
+source = "example/macos-skills"
+agents = ["codex", "opencode"]
+skills = ["*"]
+profiles = ["global"]
+os = ["darwin"]
+
+[[servers]]
+name = "linux-tools"
+command = "linux-tools-mcp"
+agents = ["codex", "opencode"]
+profiles = ["global"]
+os = ["linux"]
+```
+
+- **名称与默认值**：使用 Go 的 `GOOS` 名称：macOS 是 `darwin`，Linux 是 `linux`，Windows 是 `windows`。`os = ["linux", "darwin"]` 允许多个系统，也接受单字符串 `os = "linux"`。省略字段或 `os = []` 表示所有系统；数组去重、去除名称两侧空格，空名称、未知名称（例如 `macos` / `linxu`）、错误类型会报错。
+- **与选择器叠加**：OS 是额外的必要条件。`profiles = ["global"]`、repo 的 `profiles` / `names`、CLI 过滤器都不能越过它；匹配 OS 后仍按现有 profile/name/agent 规则选择。目录内联定义同样受 OS 限制，仍只在项目级生效、不能声明 `global`。
+- **同名与层级**：先按现有规则合并，再检查 OS。同一文件中 install name / 内联 server name 仍要求唯一；子层的同名定义即使不匹配当前 OS，也不会回退到父层或全局清单的同名 repo 级定义。需要各 OS 使用不同来源或命令时，声明不同名称的条目并分别设置 `os`；可以给它们相同的 profile。
+- **安装与只读视图**：`apply` / `dry-run`、skills 的 `resolve` / `status`、`ls --declared` 和 MCP `upsert-stdin` 一致筛选。被跳过的 skill 不调用安装器、不执行 `post_install`、不写 stamp。`list` 仍展示完整原始清单，`profiles` 仍枚举全部声明的分组，按名称 `add` 仍可记录其他 OS 的条目，实际安装时才筛选。
+- **已安装内容**：普通 apply 不自动删除已装 skill；`--prune` 会将当前 OS 不适用且由 agent-env 托管的 skill 视为退役，保留仍适用的声明和手工安装内容。`ls` 仍展示磁盘上已装的内容，不适用的条目在 `--declared` 下标注无活跃声明。全局 MCP 的托管配置会按适用条目重新生成，即使全部被 OS 排除，也会清理旧的托管条目。
+
 ### post_install：补装依赖 CLI
 
 `[[installs]]` 条目（全局清单与 `.agent-env.toml` 内联条目语法相同）可声明安装后钩子，用于补装该 skill 依赖的 CLI：
@@ -407,7 +434,7 @@ post_install = [
 
 manifest 条目有三态，由 `profiles` 是否包含保留关键字 `global` 决定：
 
-- `profiles = ["global"]` → **全局条目**：无条件安装，不受 repo 选择影响。可与其他 tag 混写（如 `["global", "base"]`），global 决定层级，其余 tag 仅分类。
+- `profiles = ["global"]` → **全局条目**：不受 repo 选择影响，仍受条目的 `os` 限制。可与其他 tag 混写（如 `["global", "base"]`），global 决定层级，其余 tag 仅分类。
 - `profiles = ["bytedance"]`（不含 global）→ **组条目（repo 级）**：按 repo 选择的 profiles 交集门禁。
 - **无 `profiles` 字段（或空数组）→ 游离条目**：不属于任何组，任何 profiles 选择都不命中；**只有被 repo 配置 `names` 点名才安装**。
 
@@ -433,8 +460,8 @@ names    = ["playwright"]       # 个体点名（越过分组）
 
 `config.toml` 一个文件两个顶层表：`[[installs]]`（skills）与 `[[servers]]`（MCP）；两个域各取所需、互相忽略。`.agent-env.toml` 的内联定义复用这些字段，但禁止 `global` 与 `scope`（`post_install` 需 `--allow-hooks` 才执行），并校验两个域的定义。关键字段：
 
-- `[[installs]]`：`source`(必填)、`name`(可选，kebab-case，跨 installs 唯一；供 repo `names` 点名)、`agents`、`skills`（`["*"]`=全部）、`profiles`(可选；缺省/空 = 游离)、`mode`、`post_install`、`installer`（仅 `skills`）、`env`。
-- `[[servers]]`：`name`(必填)、`type`（`stdio`/`streamable-http`，另兼容 `sse`）、`command`、`args`、`url`、`env`、`headers`、`env_vars`、`bearer_token_env_var`、`profiles`(可选；缺省/空 = 游离)、`startup_timeout_sec`。
+- `[[installs]]`：`source`(必填)、`name`(可选，kebab-case，跨 installs 唯一；供 repo `names` 点名)、`agents`、`skills`（`["*"]`=全部）、`profiles`(可选；缺省/空 = 游离)、`os`(可选；缺省/空 = 所有系统)、`mode`、`post_install`、`installer`（仅 `skills`）、`env`。
+- `[[servers]]`：`name`(必填)、`type`（`stdio`/`streamable-http`，另兼容 `sse`）、`command`、`args`、`url`、`env`、`headers`、`env_vars`、`bearer_token_env_var`、`profiles`(可选；缺省/空 = 游离)、`os`(可选；缺省/空 = 所有系统)、`startup_timeout_sec`。
 
 **agents**：本仓库统一使用 `["claude-code", "codex", "opencode"]`（`[[installs]]` 与 `[[servers]]` 都是）。MCP 域的 canonical 名是 `claude-code`；历史写法 `claude` 仍作为别名被接受，并在解析期归一化为 `claude-code`（`--agent claude` 与 `--agent claude-code` 等价）。trae / aiden / pi 的 writer 代码仍保留并受支持，但当前配置不再使用（休眠状态）；需要时把对应名字加进条目 `agents` 即可。
 

@@ -13,12 +13,20 @@
 # --allow-hooks 才执行；具体例子见 README「post_install」一节。
 #
 # 全局清单中每个条目的 profiles 可选，并决定层级：
-#   profiles = ["global"]       全局条目：无条件安装（原 scope = "user"）；
+#   profiles = ["global"]       全局条目：全局安装，仍受 os 限制（原 scope = "user"）；
 #                               可与其他 tag 混写，如 ["global", "base"]。
 #   profiles = ["base", ...]    repo 级条目：受 .agent-env.toml / --profile
 #                               的选择门禁（交集非空才安装）。
 #   不填 profiles / []          游离条目：通过 .agent-env.toml 的 names 点名。
 #   "global" 是保留关键字，不能出现在 .agent-env.toml 或 --profile 中。
+#
+# skills / MCP 条目都可用 os 限定操作系统（全局清单与目录内联定义通用）：
+#   os = ["darwin"]             仅 macOS
+#   os = ["linux"]              仅 Linux
+#   os = ["linux", "darwin"]    Linux 与 macOS
+#   不填 os / []                所有 OS（兼容现有配置）
+# 也接受单字符串，如 os = "linux"；名称使用 Go GOOS，Windows 为 windows。
+# OS 限制优先于 global / profiles / names；不匹配时不安装，也不运行 hook。
 #
 # secrets 不写在本文件里（放在 ~/.config/agent-env/secrets.toml，chezmoi private）。
 # 清单里的 ${VAR} 在解析时展开：先查 secrets.toml，再回退环境变量。
