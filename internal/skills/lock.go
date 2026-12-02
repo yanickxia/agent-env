@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/yanickxia/agent-env/internal/sourcecache"
 )
 
 // SkillLock is the read-only view of the skills CLI lock file. agent-env never
@@ -19,8 +21,9 @@ type SkillLock struct {
 }
 
 type skillRecord struct {
-	Source    string `json:"source"`
-	SourceURL string `json:"sourceUrl"`
+	Source     string `json:"source"`
+	SourceURL  string `json:"sourceUrl"`
+	SourceType string `json:"sourceType"`
 }
 
 // LockPath returns the skills CLI lock path for a scope: the repo lock lives
@@ -43,6 +46,12 @@ func ReadLock(path string) *SkillLock {
 	var l SkillLock
 	if err := json.Unmarshal(data, &l); err != nil || l.Skills == nil {
 		return nil
+	}
+	for name, rec := range l.Skills {
+		if rec.SourceType == "local" && rec.Source != "" && !filepath.IsAbs(rec.Source) {
+			rec.Source = filepath.Join(filepath.Dir(path), rec.Source)
+			l.Skills[name] = rec
+		}
 	}
 	return &l
 }
@@ -75,6 +84,9 @@ func sourceMatches(declared, lockSource string) bool {
 		return false
 	}
 	if declared == lockSource {
+		return true
+	}
+	if sourcecache.MatchesPath(declared, lockSource) {
 		return true
 	}
 	return canonSource(declared) == canonSource(lockSource)

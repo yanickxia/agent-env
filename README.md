@@ -112,6 +112,15 @@ agent-env skills status                    # 当前 repo 的 stamp 状态
 agent-env mcp dry-run                      # MCP 会写入哪些配置
 ```
 
+远端 skills 的下载来源会跨项目复用：首次 apply 填充缓存，之后即使带 `--force` 也从缓存重装。需要获取上游新内容时，显式更新再安装：
+
+```sh
+agent-env cache update                    # 更新所有已缓存来源，不安装
+agent-env apply -y                        # 在当前项目安装更新后的内容
+```
+
+缓存不会改变原有的安装范围或 `copy` / `symlink` 模式。项目独立副本、本地来源的用法见[安装模式与项目独立副本](#安装模式与项目独立副本)，缓存目录和查看命令见[查看缓存内容](#查看缓存内容)。
+
 ## 命令树
 
 ```text
@@ -123,6 +132,8 @@ agent-env mcp ...                             # MCP 域
 agent-env ls [...]                            # 只读：按 provider 列出实装的 skills/MCP
 agent-env init PROFILE... [--name N]... [--agent A]... [--apply] [--dry-run]
 agent-env skills|mcp add NAME... [--dry-run]  # 按名单条安装（记录 + 安装，见「按名安装（add）」）
+agent-env cache update [SOURCE...] [--dry-run] # 显式更新来源缓存；不安装
+agent-env cache clean                         # 本地迁移旧缓存并清理残留；保留当前 skills
 ```
 
 顶层 `apply` / `dry-run` 只接受两域**共享**的 flags：
@@ -168,12 +179,96 @@ agent-env skills add NAME... [--dry-run]                     # 记录 + 安装�
 
 #### 分发机制（npx skills）
 
-skills 的实际安装委托给 [vercel-labs/skills](https://github.com/vercel-labs/skills) 的 `npx skills`：agent-env 只按 repo/profile 选出条目、拼出 `npx --yes skills add ...` 命令并保证幂等，不自己实现下载与落盘。`source` 接受 GitHub 简写（`owner/repo`）、完整 URL、GitLab/Azure 等任意 git URL（含 `git@...`）、本地路径，以及直接下载 URL。
+skills 的实际安装委托给 [vercel-labs/skills](https://github.com/vercel-labs/skills) 的 `npx skills`：agent-env 按 repo/profile 选出条目，先将远端来源存入本机共享缓存，再把缓存的本地目录交给安装器。`source` 接受 GitHub 简写（`owner/repo`）、完整 URL、GitLab/Azure 等任意 git URL（含 `git@...`）、本地路径，以及直接下载 URL。
 
 - **支持哪些 agent**：`agents` 中的名字原样传给 `npx skills add ... -a <agent>`，可选集合就是 vercel-labs/skills 的 available-agents（80+，含 `claude-code`、`codex`、`opencode`、`trae`、`trae-cn`、`pi` 等；`*` 表示全部）。例外：`aiden` 不走 npx，改由 `aiden skills add` 安装。当前 `config.toml` 实际只声明 `claude-code` / `codex` / `opencode`。
 - **装到哪里**：全局（profiles 含 `global`）追加 `-g`，装进各 agent 的全局 skills 目录（`claude-code` → `~/.claude/skills/`、`codex` → `~/.codex/skills/`、`opencode` → `~/.config/opencode/skills/`、`pi` → `~/.pi/agent/skills/` 等，逐 agent 不同）；repo 级（profiles 不含 `global`）不加 `-g`，在 repo 根目录安装（`claude-code` → `.claude/skills/`，`codex` / `opencode` → `.agents/skills/`）。
 - **什么模式**：默认 symlink——各 agent 目录 symlink 到统一 skills store；`mode = "copy"` 追加 `--copy`，为每个 agent 复制独立副本。
 - **特例**：当 `~/.claude/skills` 本身已 symlink 到统一 skills store 时，运行时跳过 `-a claude-code` 并打印提示（claude 直接读 store）。
+
+#### 安装模式与项目独立副本
+
+**下载缓存、安装范围、安装模式是三个独立设置**：`~/.cache/agent-env` 保存来源文件；`profiles` / 内联定义决定条目安装到全局还是项目；`mode` 决定落盘时复制文件还是创建 agent 链接。增加共享下载缓存后，原有的项目安装和 `copy` 模式继续保留。
+
+| 用法 | 安装位置与行为 |
+|---|---|
+| 项目条目，`mode = "symlink"`（默认） | 内容安装到该项目的 `.agents/skills` 等本地 store，再链接到需要链接的 agent 目录；不依赖 `~/.agents/skills` 的全局安装 |
+| 项目条目，`mode = "copy"` | 直接复制到该项目各 agent 的目标目录，不为 skill 创建链接；codex / opencode 的目标是 `.agents/skills`，claude-code 的目标是 `.claude/skills` |
+| 全局条目，profiles 含 `global` | 安装到用户级目录；`mode = "copy"` 仍是全局安装，只改变复制方式 |
+| 本地 `source = "./skills"` / `"../skills"` / 绝对路径 | 直接读取本地来源，不填充下载缓存；仍可选择项目级 `copy` / `symlink` |
+
+**项目内使用独立副本**：在项目的 `.agent-env.toml` 直接声明条目，不必写入全局清单：
+
+```toml
+agents = ["codex", "opencode"]
+
+[[installs]]
+name = "project-skills"
+source = "owner/repo"
+skills = ["*"]
+mode = "copy"
+```
+
+```sh
+agent-env skills dry-run -y                # 该项目条目的命令带 --copy，不带 -g
+agent-env skills apply -y                  # 安装该项目的独立副本
+agent-env skills apply -y --force          # 从缓存重装该项目副本，不刷新远端
+```
+
+该条目仍可复用共享下载缓存，但文件落在 `<repo>/.agents/skills/<skill>/`，不链接到全局安装 store；不同项目各有自己的副本。codex 和 opencode 使用同一个项目目标目录，因此两者仍共享该项目副本。更改或清理下载缓存不会直接改动已安装副本，获取新内容后需要再次 apply。
+
+**本地项目条目，不使用共享下载缓存或全局安装 store**：将上面示例的 `source` 改为 `"./skills"`，把 skills 放在项目的 `skills/<skill>/SKILL.md` 中即可。相对路径以声明它的 `.agent-env.toml` 所在目录为基准；apply 直接从本地读取并复制到项目目录，保留原来的本地安装方式。
+
+`mode` 可写在全局清单的单个 `[[installs]]` 或项目的内联 `[[installs]]` 中。`.agent-env.toml` 顶层 `mode = "copy"` 只为该目录的内联条目提供默认值；从全局清单按 profiles / names 选择的条目，沿用其自己的 `mode`。全局清单中 profiles 含 `global` 的其他条目仍按原规则安装，项目独立副本不会替换它们。
+
+#### 本地集中仓库与显式更新
+
+```sh
+agent-env apply -y --force                 # 缓存没有才下载；已有缓存直接重装
+agent-env cache update                    # 刷新所有已缓存来源，不安装
+agent-env cache update owner/repo          # 只刷新指定来源；没有缓存时也可预下载
+agent-env cache update --dry-run           # 只列出将刷新的来源
+agent-env cache clean                     # 本地迁移旧缓存，清理临时下载与旧副本
+agent-env apply -y                         # 把刷新后的内容安装到当前项目
+```
+
+- **跨项目共享**：默认仓库位于 `~/.cache/agent-env`；设置了 `XDG_CACHE_HOME` 时使用 `$XDG_CACHE_HOME/agent-env`，`AGENT_ENV_CACHE_DIR` 可指定路径。每个规范化来源（仓库 URL、ref、子目录）独立保存一份 skills；GitHub 简写与等价 HTTPS URL 共用缓存。`#branch` / `#tag` 和 GitHub/GitLab 的 tree URL 可选择版本与子目录。
+- **只缓存 skills**：对外目录是 `sources/<repo-id>/skills/<skill>/`。填充缓存通过 `npx skills add --copy --skill '*'` 提取技能，保留 SKILL.md 和配套脚本/资源，不保存整个仓库或 `.git`。安装器及 Git 回退均只做 `--depth 1` 的浅克隆；临时下载放在受控工作目录，成功或失败后清理，中断残留在下次运行或 `cache clean` 时清理。内部只保留一份当前内容，更新时暂存新内容、原子切换，随后删除旧副本。
+- **apply 不更新来源**：远端来源命中缓存后，只读本地快照，不执行 git fetch / 远端版本检查。`--force` 只控制重装，仍使用缓存；不受 `--skip-unchanged`、全局/项目作用域与 `mode = "copy"` / `"symlink"` 的影响。本地目录不复制进仓库，仍直接使用当前内容。
+- **安装器依赖**：填充缓存需要 node/npx，最后向 aiden 安装时用其自身 CLI；npm 设置 `prefer-offline` 优先复用已有安装器缓存，缺少安装器包时仍会下载。Git 来源的首次下载需要 git，缓存命中后不调用 git。普通 SKILL.md / ZIP / tar.gz URL 先下载或解压，再由 skills 安装器提取技能；well-known 等提供方也通过安装器缓存。
+- **更新与安装分开**：`cache update` 无参数时刷新所有已缓存的来源，不依赖当前项目配置；可传多个 SOURCE。认证沿用当前环境和 Git 配置。新内容替换当前 skills，下一次 apply 的 stamp 会识别缓存版本变化，已同步的全局条目和启用了 `--skip-unchanged` 的项目条目也会重装。现有 `agent-env update` 仍只升级二进制。
+- **失败与并发**：技能提取完成后才替换当前缓存；更新失败返回非零并保留原内容，其他来源继续更新。同一来源通过操作系统文件锁串行化，安装期间也持锁，更新和清理会等待复制完成。Ctrl-C 或强制终止后锁自动释放；`.lockfile` 留在磁盘上不表示仍被锁定，不要手工删除它。旧 `.lock` 目录不会阻止新版重试。`prune` 通过缓存路径中的来源标识追踪旧 lock，因此无需保留历史副本。
+- **旧缓存迁移与清理**：旧版的完整仓库缓存会直接从本地提取 skills，成功后删除所有旧 snapshots、`.git` 和原仓库内容，不检查远端。`agent-env cache clean` 可一次迁移全部现有缓存并清理中断残留；普通 apply 也会在使用旧缓存时迁移。
+- **只读与来源追踪**：dry-run 不下载、不写缓存；命中时打印实际本地安装命令，未命中时打印原来源命令作为预览（apply 下载后会替换来源参数）。stamp 的 source 键仍为配置中的原来源；`prune` / `ls` 可识别 skills CLI lock 中的缓存路径，不修改安装器自己的 lock 文件。
+
+#### 查看缓存内容
+
+默认目录结构如下（设置了 `XDG_CACHE_HOME` 或 `AGENT_ENV_CACHE_DIR` 时，使用对应路径）：
+
+```text
+~/.cache/agent-env/
+├── update-check.json                     # agent-env 二进制升级检查缓存
+└── sources/
+    └── <repo-id>/                        # 按仓库 URL / ref / 子目录生成的来源 ID
+        ├── .lockfile                     # 操作系统并发锁文件
+        ├── .data-<current>/              # 只保留当前一份内容
+        │   ├── .agent-env-source.json    # 来源、缓存版本等元数据
+        │   └── <skill>/
+        │       ├── SKILL.md
+        │       ├── scripts/              # 若技能附带脚本
+        │       └── references/           # 若技能附带参考资料
+        └── skills -> .data-<current>     # 对外访问入口
+```
+
+在 `~/.cache/agent-env` 执行 `ls` 只会看到 `sources` 等顶层条目；具体 skills 在每个来源的 `skills/` 下面：
+
+```sh
+ls -la ~/.cache/agent-env/sources          # 查看来源目录
+ls -ld ~/.cache/agent-env/sources/*/skills # 查看每个来源的当前入口
+find -L ~/.cache/agent-env/sources/*/skills -name SKILL.md | head -20
+```
+
+缓存保存来源中可发现的全部 skills，apply 再按配置的 `skills` / profiles / names 选择安装。目录里不保存 `.git` 或历史快照；`.data-<current>` 是当前内容，不是需要保留的历史版本。
 
 ### ls
 
@@ -503,6 +598,7 @@ dry-run 脱敏：**来自 secrets.toml 的所有值出现即替换为 `***redact
 | `AGENT_ENV_CONFIG` | 覆盖全局配置路径（canonical；默认 `~/.config/agent-env/config.toml`） |
 | `AGENT_SKILLS_MANIFEST` | 兼容覆盖同一份合并配置路径 |
 | `AGENT_SKILLS_STATE` | 覆盖 skills stamp 文件路径（默认 `$HOME/.local/state/` 下的 `state.tsv`） |
+| `AGENT_ENV_CACHE_DIR` | 覆盖共享来源仓库路径（默认 `~/.cache/agent-env`，遵循 `XDG_CACHE_HOME`） |
 | `AGENT_MCP_SECRETS` | 覆盖 secrets 路径（默认 `~/.config/agent-env/secrets.toml`） |
 | `AGENT_ENV_REPO_CONFIG` | 覆盖 repo 配置路径（旧名 `AGENT_SKILLS_REPO_CONFIG` 静默兼容） |
 | `CLAUDE_JSON` | 覆盖 `~/.claude.json`（全局 claude MCP patch 目标） |
@@ -529,6 +625,7 @@ internal/mcp/                  # MCP 域（渲染器 / claude patch / upsert-std
 internal/inventory/            # ls 域：磁盘扫描 + 声明匹配（只读盘点）
 internal/repoinit/             # agent-env init
 internal/stamp/                # stamp 读写 + 签名
+internal/sourcecache/          # 按来源共享 skills + 更新/迁移/清理
 internal/version/              # 版本变量（ldflags 注入）
 config.example.toml            # 全局配置样例（真实部署由 chezmoi 管理）
 install.zsh                    # 安装器

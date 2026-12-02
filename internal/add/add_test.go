@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yanickxia/agent-env/internal/testutil"
 )
 
 // skillsNamedEntry is an orphan repo-level install: no profiles, so only the
@@ -79,8 +81,15 @@ func newFixture(t *testing.T) *fixture {
 	log := filepath.Join(dir, "npx.log")
 	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("NPX_LOG", log)
+	t.Setenv("AGENT_ENV_CACHE_DIR", filepath.Join(dir, "cache"))
+	if err := os.WriteFile(filepath.Join(stub, "git"), []byte("#!/bin/sh\n[ \"$1\" = clone ] || exit 1\nfor target do :; done\n/bin/mkdir -p \"$target/.git\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"npx", "node"} {
 		script := "#!/bin/sh\nprintf '%s\\t%s\\n' \"$PWD\" \"$*\" >> \"${NPX_LOG:-/dev/null}\"\nexit 0\n"
+		if name == "npx" {
+			script = testutil.NpxStub(script)
+		}
 		if err := os.WriteFile(filepath.Join(stub, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -181,7 +190,7 @@ func TestSkillsAddCreatesConfigAndInstalls(t *testing.T) {
 	if got := f.npxCalls(); got != 1 {
 		t.Fatalf("npx calls = %d, want 1\nstderr: %s", got, f.stderr.String())
 	}
-	if log := f.read(f.log); !strings.Contains(log, "example/clickup") {
+	if log := f.read(f.log); !strings.Contains(log, filepath.Join(f.dir, "cache")) || !strings.Contains(log, "--skill clickup") {
 		t.Fatalf("npx must be invoked for the added entry, log:\n%s", log)
 	}
 }

@@ -30,6 +30,7 @@ const (
 type Options struct {
 	ManifestPath   string
 	StatePath      string
+	CacheDir       string
 	RepoConfigPath string
 	ProjectRoot    string
 	StartDir       string
@@ -101,6 +102,14 @@ func Run(opts Options, f Filters) error {
 	}
 	if opts.Stderr == nil {
 		opts.Stderr = os.Stderr
+	}
+	if opts.CacheDir == "" {
+		opts.CacheDir = config.CachePath(os.Getenv, opts.Home)
+	}
+	var err error
+	opts.CacheDir, err = filepath.Abs(opts.CacheDir)
+	if err != nil {
+		return err
 	}
 	r := &runner{
 		opts:            opts,

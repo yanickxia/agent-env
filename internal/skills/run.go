@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yanickxia/agent-env/internal/config"
+	"github.com/yanickxia/agent-env/internal/sourcecache"
 	"github.com/yanickxia/agent-env/internal/stamp"
 )
 
@@ -138,6 +139,7 @@ func (r *runner) processManifest(mode string) error {
 
 	projectRoot := r.opts.ProjectRoot
 	store := stamp.Store{Path: r.opts.StatePath}
+	cache := sourcecache.Cache{Root: r.opts.CacheDir, Stdout: r.out, Stderr: r.errw}
 
 	entryCount := 0
 	processedCount := 0
@@ -190,6 +192,23 @@ func (r *runner) processManifest(mode string) error {
 
 		agentsRaw := strings.TrimSpace(entry.AgentsRaw)
 		skillsRaw := strings.TrimSpace(entry.SkillsRaw)
+		cwd := projectRoot
+		if entry.Global {
+			cwd, _ = os.Getwd()
+		}
+		parsed, err := sourcecache.Parse(source, cwd)
+		if err != nil {
+			return err
+		}
+		var snapshot sourcecache.Snapshot
+		cached := false
+		if !parsed.Local {
+			snapshot, cached, err = cache.Lookup(parsed)
+			if err != nil {
+				return fmt.Errorf("%s: %w", config.Prog, err)
+			}
+		}
+		signatureSource := sourcecache.RevisionSource(source, snapshot.Revision)
 
 		// The stamp payload keeps its historical "user"/"project" vocabulary:
 		// global entries derive "user", repo-level entries derive "project".
@@ -212,9 +231,9 @@ func (r *runner) processManifest(mode string) error {
 		entrySig := ""
 		if r.f.SkipUnchanged || entry.Global || r.opts.Force {
 			if entry.Global {
-				entrySig = stamp.Signature(source, agentsRaw, skillsRaw, entry.Mode, signatureScope, entry.Installer, entry.EnvRaw, "", "")
+				entrySig = stamp.Signature(signatureSource, agentsRaw, skillsRaw, entry.Mode, signatureScope, entry.Installer, entry.EnvRaw, "", "")
 			} else {
-				entrySig = stamp.Signature(source, selectedAgents, skillsRaw, entry.Mode, signatureScope, entry.Installer, entry.EnvRaw, r.effectiveProf, projectRoot)
+				entrySig = stamp.Signature(signatureSource, selectedAgents, skillsRaw, entry.Mode, signatureScope, entry.Installer, entry.EnvRaw, r.effectiveProf, projectRoot)
 			}
 			forceApplies := !entry.Global || r.f.NoRepo
 			if (r.f.SkipUnchanged || entry.Global) && !(r.opts.Force && forceApplies) {
@@ -233,45 +252,80 @@ func (r *runner) processManifest(mode string) error {
 		}
 
 		hasAgentFlag := containsArg(ec.npx, "-a")
+		release := func() {}
 		if !hasAgentFlag && ec.claudeSkipped && len(ec.aiden) == 0 {
 			fmt.Fprintf(r.errw, "%s: no agent to install for source %s: claude-code was skipped (~/.claude/skills is a symlink) and no other agent remains\n", config.Prog, source)
+		}
+		if !parsed.Local && (hasAgentFlag || len(ec.aiden) > 0) {
+			if cached {
+				fmt.Fprintf(r.out, "# cache hit: %s\n", source)
+			} else {
+				fmt.Fprintf(r.out, "# cache miss (download on apply): %s\n", source)
+			}
+			if mode == CmdApply {
+				snapshot, err = cache.Acquire(parsed, entry.EnvArgs(), false)
+				if err != nil {
+					return fmt.Errorf("%s: cache source %s: %w", config.Prog, source, err)
+				}
+				release = func() { snapshot.Close() }
+				signatureSource = sourcecache.RevisionSource(source, snapshot.Revision)
+				if entry.Global {
+					entrySig = stamp.Signature(signatureSource, agentsRaw, skillsRaw, entry.Mode, signatureScope, entry.Installer, entry.EnvRaw, "", "")
+				} else {
+					entrySig = stamp.Signature(signatureSource, selectedAgents, skillsRaw, entry.Mode, signatureScope, entry.Installer, entry.EnvRaw, r.effectiveProf, projectRoot)
+				}
+			}
+			if cached || mode == CmdApply {
+				ec, err = r.buildCommands(snapshot.Path, entry, agents, skills)
+				if err != nil {
+					release()
+					return err
+				}
+			}
 		}
 
 		installedViaNpx := false
 		installedViaAiden := false
+		err = func() error {
+			defer release()
 
-		if hasAgentFlag {
-			if _, err := lookPath("node"); err != nil {
-				return fmt.Errorf("%s: missing required command(s) for npx skills: node/npx", config.Prog)
-			}
-			if _, err := lookPath("npx"); err != nil {
-				return fmt.Errorf("%s: missing required command(s) for npx skills: node/npx", config.Prog)
-			}
-			runCmd := ec.npx
-			if len(ec.envArgs) > 0 {
-				runCmd = append([]string{"env"}, append(append([]string{}, ec.envArgs...), ec.npx...)...)
-			}
-			r.printScopedCommand(entry.Global, projectRoot, runCmd)
-			if mode == CmdApply {
-				if err := r.runScopedCommand(entry.Global, projectRoot, runCmd); err != nil {
-					fmt.Fprintf(r.errw, "%s: npx skills failed for %s: %v\n", config.Prog, source, err)
-				} else {
-					installedViaNpx = true
+			if hasAgentFlag {
+				if _, err := lookPath("node"); err != nil {
+					return fmt.Errorf("%s: missing required command(s) for npx skills: node/npx", config.Prog)
+				}
+				if _, err := lookPath("npx"); err != nil {
+					return fmt.Errorf("%s: missing required command(s) for npx skills: node/npx", config.Prog)
+				}
+				runCmd := ec.npx
+				if len(ec.envArgs) > 0 {
+					runCmd = append([]string{"env"}, append(append([]string{}, ec.envArgs...), ec.npx...)...)
+				}
+				r.printScopedCommand(entry.Global, projectRoot, runCmd)
+				if mode == CmdApply {
+					if err := r.runScopedCommand(entry.Global, projectRoot, runCmd); err != nil {
+						fmt.Fprintf(r.errw, "%s: npx skills failed for %s: %v\n", config.Prog, source, err)
+					} else {
+						installedViaNpx = true
+					}
 				}
 			}
-		}
 
-		if len(ec.aiden) > 0 {
-			r.printScopedCommand(entry.Global, projectRoot, ec.aiden)
-			if mode == CmdApply {
-				if _, err := lookPath("aiden"); err != nil {
-					fmt.Fprintf(r.errw, "%s: missing required command for aiden: aiden (skipped for source: %s)\n", config.Prog, source)
-				} else if err := r.runScopedCommand(entry.Global, projectRoot, ec.aiden); err != nil {
-					fmt.Fprintf(r.errw, "%s: aiden skills failed for %s: %v\n", config.Prog, source, err)
-				} else {
-					installedViaAiden = true
+			if len(ec.aiden) > 0 {
+				r.printScopedCommand(entry.Global, projectRoot, ec.aiden)
+				if mode == CmdApply {
+					if _, err := lookPath("aiden"); err != nil {
+						fmt.Fprintf(r.errw, "%s: missing required command for aiden: aiden (skipped for source: %s)\n", config.Prog, source)
+					} else if err := r.runScopedCommand(entry.Global, projectRoot, ec.aiden); err != nil {
+						fmt.Fprintf(r.errw, "%s: aiden skills failed for %s: %v\n", config.Prog, source, err)
+					} else {
+						installedViaAiden = true
+					}
 				}
 			}
+			return nil
+		}()
+		if err != nil {
+			return err
 		}
 
 		// Global [user] stamps are refreshed on every apply so the next plain
@@ -388,7 +442,19 @@ func (r *runner) resolveManifest(mode string) error {
 				fmt.Fprintf(r.out, "    agents: %s\n", resolvedAgents)
 			}
 			if mode == CmdStatus {
-				sig := stamp.Signature(source, resolvedAgents, skillsRaw, entry.Mode, "project", entry.Installer, entry.EnvRaw, r.effectiveProf, projectRoot)
+				signatureSource := source
+				parsed, err := sourcecache.Parse(source, projectRoot)
+				if err != nil {
+					return err
+				}
+				if !parsed.Local {
+					snap, _, err := (sourcecache.Cache{Root: r.opts.CacheDir}).Lookup(parsed)
+					if err != nil {
+						return err
+					}
+					signatureSource = sourcecache.RevisionSource(source, snap.Revision)
+				}
+				sig := stamp.Signature(signatureSource, resolvedAgents, skillsRaw, entry.Mode, "project", entry.Installer, entry.EnvRaw, r.effectiveProf, projectRoot)
 				if value, found := store.Lookup(source, "project:"+projectRoot); found && value == sig {
 					fmt.Fprintln(r.out, "    stamp: unchanged")
 				} else {

@@ -98,10 +98,10 @@ profiles = ["global"]
 		t.Fatalf("force+skill apply failed: %v", err)
 	}
 	logText := readFileOrEmpty(t, log)
-	if !strings.Contains(logText, "example/a") {
+	if !strings.Contains(logText, f.cachedPath("example/a")) {
 		t.Fatalf("example/a must be installed:\n%s", logText)
 	}
-	if strings.Contains(logText, "example/b") {
+	if strings.Contains(logText, "--skill s2") {
 		t.Fatalf("example/b must be filtered out:\n%s", logText)
 	}
 	if got := lineCount(t, log); got != 1 {

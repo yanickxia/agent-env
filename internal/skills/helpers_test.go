@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/yanickxia/agent-env/internal/sourcecache"
+	"github.com/yanickxia/agent-env/internal/testutil"
 )
 
 type fixture struct {
@@ -31,6 +34,9 @@ func newFixture(t *testing.T) *fixture {
 	}
 	installStub(t, stub, "npx")
 	installStub(t, stub, "node")
+	if err := os.WriteFile(filepath.Join(stub, "git"), []byte("#!/bin/sh\n[ \"$1\" = clone ] || exit 1\nfor target do :; done\n/bin/mkdir -p \"$target/.git\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	f := &fixture{
@@ -45,6 +51,7 @@ func newFixture(t *testing.T) *fixture {
 	f.opts = Options{
 		ManifestPath:   f.manifest,
 		StatePath:      f.state,
+		CacheDir:       filepath.Join(dir, "cache"),
 		RepoConfigPath: f.repo,
 		ProjectRoot:    dir,
 		Home:           home,
@@ -55,6 +62,9 @@ func newFixture(t *testing.T) *fixture {
 func installStub(t *testing.T, dir, name string) {
 	t.Helper()
 	script := "#!/bin/sh\nprintf '%s\\t%s\\n' \"$PWD\" \"$*\" >> \"${NPX_LOG:-/dev/null}\"\nexit 0\n"
+	if name == "npx" {
+		script = testutil.NpxStub(script)
+	}
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +82,19 @@ func (f *fixture) write(path, body string) {
 
 func (f *fixture) writeManifest(body string) { f.write(f.manifest, body) }
 func (f *fixture) writeRepo(body string)     { f.write(f.repo, body) }
+
+func (f *fixture) cachedPath(source string) string {
+	f.t.Helper()
+	s, err := sourcecache.Parse(source, f.dir)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	snap, ok, err := (sourcecache.Cache{Root: f.opts.CacheDir}).Lookup(s)
+	if err != nil || !ok {
+		f.t.Fatalf("cache lookup: found=%v err=%v", ok, err)
+	}
+	return snap.Path
+}
 
 func (f *fixture) run(fl Filters) (string, string, error) {
 	f.t.Helper()

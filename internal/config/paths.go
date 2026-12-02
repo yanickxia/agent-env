@@ -37,6 +37,17 @@ func StatePath(getenv GetenvFunc, home string) string {
 	return filepath.Join(home, ".local", "state", "agent-skills-sync", "state.tsv")
 }
 
+// CachePath is shared by all projects, independently of their config and stamps.
+func CachePath(getenv GetenvFunc, home string) string {
+	if v := getenv("AGENT_ENV_CACHE_DIR"); v != "" {
+		return ExpandSource(home, v)
+	}
+	if v := getenv("XDG_CACHE_HOME"); v != "" {
+		return filepath.Join(v, "agent-env")
+	}
+	return filepath.Join(home, ".cache", "agent-env")
+}
+
 // RepoConfigPath resolves the per-repo config. AGENT_ENV_REPO_CONFIG is
 // canonical; AGENT_SKILLS_REPO_CONFIG stays a silent alias. The default lives
 // at <projectRoot>/.agent-env.toml.

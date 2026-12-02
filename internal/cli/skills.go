@@ -115,6 +115,7 @@ func resolveOptions() skills.Options {
 	return skills.Options{
 		ManifestPath:   config.ManifestPath(getenv, home),
 		StatePath:      config.StatePath(getenv, home),
+		CacheDir:       config.CachePath(getenv, home),
 		RepoConfigPath: config.RepoConfigPath(getenv, root),
 		ProjectRoot:    root,
 		StartDir:       wd,

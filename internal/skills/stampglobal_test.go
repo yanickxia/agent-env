@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yanickxia/agent-env/internal/config"
+	"github.com/yanickxia/agent-env/internal/sourcecache"
 	"github.com/yanickxia/agent-env/internal/stamp"
 )
 
@@ -24,8 +25,16 @@ func globalUserSig(t *testing.T, manifestPath, source string) string {
 		if !e.Global {
 			t.Fatalf("%s is not a global entry", source)
 		}
+		parsed, err := sourcecache.Parse(source, filepath.Dir(manifestPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, _, err := (sourcecache.Cache{Root: filepath.Join(filepath.Dir(manifestPath), "cache")}).Lookup(parsed)
+		if err != nil {
+			t.Fatal(err)
+		}
 		return stamp.Signature(
-			strings.TrimSpace(e.Source),
+			sourcecache.RevisionSource(strings.TrimSpace(e.Source), snap.Revision),
 			strings.TrimSpace(e.AgentsRaw),
 			strings.TrimSpace(e.SkillsRaw),
 			e.Mode, "user", e.Installer, e.EnvRaw, "", "")
@@ -54,7 +63,7 @@ func TestGlobalStampSkipsWithoutSkipUnchanged(t *testing.T) {
 	}
 	// Only the repo-level entry should have hit npx.
 	logText := readFileOrEmpty(t, log)
-	if !strings.Contains(logText, "example/ark") || strings.Contains(logText, "example/global") {
+	if !strings.Contains(logText, f.cachedPath("example/ark")) || strings.Contains(logText, "--skill lane") {
 		t.Fatalf("only the repo-level entry must install:\n%s", logText)
 	}
 	if got := lineCount(t, log); got != 1 {

@@ -3,6 +3,7 @@ package skills
 import (
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -111,6 +112,8 @@ func (r *runner) runScopedCommand(global bool, projectRoot string, args []string
 		return nil
 	}
 	cmd := exec.Command(args[0], args[1:]...)
+	// Reuse the npm installer cache as well; the skill source itself is local.
+	cmd.Env = append(os.Environ(), "npm_config_prefer_offline=true", "DISABLE_TELEMETRY=1")
 	if !global {
 		cmd.Dir = projectRoot
 	}

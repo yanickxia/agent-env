@@ -77,6 +77,7 @@ func newRootCmd() *cobra.Command {
 			"  agent-env skills    manage skills only\n" +
 			"  agent-env mcp       manage MCP servers only\n" +
 			"  agent-env init      create or update the repo-level .agent-env.toml\n" +
+			"  agent-env cache     manage the shared skill source repository\n" +
 			"  agent-env update    upgrade this binary to the latest release",
 		SilenceErrors: true,
 		SilenceUsage:  true,
@@ -90,6 +91,7 @@ func newRootCmd() *cobra.Command {
 	root.CompletionOptions.DisableDefaultCmd = true
 
 	root.AddCommand(
+		newCacheCmd(),
 		newAllCmd("apply", "Run skills and MCP sync (skills first, then MCP)"),
 		newAllCmd("dry-run", "Print skills and MCP commands without executing them"),
 		newSkillsCmd(),

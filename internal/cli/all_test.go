@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yanickxia/agent-env/internal/mcp"
 	"github.com/yanickxia/agent-env/internal/skills"
+	"github.com/yanickxia/agent-env/internal/testutil"
 )
 
 type allFixture struct {
@@ -36,8 +37,9 @@ func newAllFixture(t *testing.T) *allFixture {
 	log := filepath.Join(dir, "npx.log")
 	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("NPX_LOG", log)
-	writeStub(t, filepath.Join(stub, "npx"), "#!/bin/sh\nprintf '%s\\t%s\\n' \"$PWD\" \"$*\" >> \"$NPX_LOG\"\nexit 0\n")
+	writeStub(t, filepath.Join(stub, "npx"), testutil.NpxStub("#!/bin/sh\nprintf '%s\\t%s\\n' \"$PWD\" \"$*\" >> \"$NPX_LOG\"\nexit 0\n"))
 	writeStub(t, filepath.Join(stub, "node"), "#!/bin/sh\nexit 0\n")
+	writeStub(t, filepath.Join(stub, "git"), "#!/bin/sh\n[ \"$1\" = clone ] || exit 1\nfor target do :; done\n/bin/mkdir -p \"$target/.git\"\n")
 
 	f := &allFixture{
 		dir:  dir,
@@ -47,6 +49,7 @@ func newAllFixture(t *testing.T) *allFixture {
 	f.sOpts = skills.Options{
 		ManifestPath:   filepath.Join(dir, "config.toml"),
 		StatePath:      filepath.Join(dir, "state.tsv"),
+		CacheDir:       filepath.Join(dir, "cache"),
 		RepoConfigPath: filepath.Join(dir, ".agent-env.toml"),
 		ProjectRoot:    dir,
 		Home:           home,

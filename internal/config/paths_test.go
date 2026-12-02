@@ -57,6 +57,22 @@ func TestStatePath(t *testing.T) {
 	}
 }
 
+func TestCachePath(t *testing.T) {
+	for _, tc := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{nil, "/home/u/.cache/agent-env"},
+		{map[string]string{"XDG_CACHE_HOME": "/xdg"}, "/xdg/agent-env"},
+		{map[string]string{"AGENT_ENV_CACHE_DIR": "/central", "XDG_CACHE_HOME": "/xdg"}, "/central"},
+		{map[string]string{"AGENT_ENV_CACHE_DIR": "~/cache"}, "/home/u/cache"},
+	} {
+		if got := CachePath(envFrom(tc.env), "/home/u"); got != tc.want {
+			t.Fatalf("CachePath = %s, want %s", got, tc.want)
+		}
+	}
+}
+
 func TestRepoConfigPathPrecedence(t *testing.T) {
 	root := "/repo/x"
 	def := filepath.Join(root, ".agent-env.toml")
