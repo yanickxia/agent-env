@@ -22,12 +22,14 @@ type Cache struct {
 }
 
 type Snapshot struct {
-	Source   Source `json:"source"`
-	Revision string `json:"revision"`
-	Format   int    `json:"format,omitempty"`
-	Path     string `json:"-"`
-	Legacy   bool   `json:"-"`
-	lease    *flock.Flock
+	Source           Source `json:"source"`
+	Revision         string `json:"revision"`
+	UpstreamRevision string `json:"upstream_revision,omitempty"`
+	Format           int    `json:"format,omitempty"`
+	Path             string `json:"-"`
+	Legacy           bool   `json:"-"`
+	Refreshed        bool   `json:"-"`
+	lease            *flock.Flock
 }
 
 // Close releases a source acquired for installation. Updates must wait until
@@ -163,6 +165,16 @@ func (c Cache) Acquire(s Source, env []string, update bool) (Snapshot, error) {
 		success = true
 		return snap, nil
 	}
+	upstream := ""
+	if !found || !snap.Legacy || update {
+		// A failed/unsupported probe falls back to the original full update.
+		upstream, _ = upstreamRevision(s, env)
+		if found && !snap.Legacy && update && upstream != "" && snap.UpstreamRevision == upstream {
+			snap.lease = lock
+			success = true
+			return snap, nil
+		}
+	}
 	stage, err := os.MkdirTemp(entry, ".stage-")
 	if err != nil {
 		return Snapshot{}, err
@@ -194,7 +206,7 @@ func (c Cache) Acquire(s Source, env []string, update bool) (Snapshot, error) {
 			os.RemoveAll(dataDir)
 		}
 	}()
-	snap = Snapshot{Source: s, Revision: revision, Format: skillsFormat, Path: filepath.Join(entry, "skills")}
+	snap = Snapshot{Source: s, Revision: revision, UpstreamRevision: upstream, Format: skillsFormat, Path: filepath.Join(entry, "skills"), Refreshed: true}
 	data, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
 		return Snapshot{}, err

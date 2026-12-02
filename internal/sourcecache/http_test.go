@@ -85,8 +85,8 @@ func TestHTTPArtifactsCacheFilesAndExecutableScripts(t *testing.T) {
 				}
 			}
 			fail = true
-			if _, err := cache.Ensure(s, nil, false); err != nil || requests != 1 {
-				t.Fatalf("cache hit contacted HTTP endpoint: %v requests=%d", err, requests)
+			if _, err := cache.Ensure(s, nil, false); err != nil || requests != 2 {
+				t.Fatalf("cache hit contacted HTTP endpoint after initial HEAD+GET: %v requests=%d", err, requests)
 			}
 			if _, err := cache.Ensure(s, nil, true); err == nil {
 				t.Fatal("HTTP failure must fail the update")
@@ -96,6 +96,69 @@ func TestHTTPArtifactsCacheFilesAndExecutableScripts(t *testing.T) {
 				t.Fatal("HTTP failure discarded old snapshot")
 			}
 		})
+	}
+}
+
+func TestHTTPUpdateSkipsUnchangedValidator(t *testing.T) {
+	enableInstaller(t)
+	etag := `"v1"`
+	payload := "one"
+	getRequests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", etag)
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		getRequests++
+		w.Write([]byte(payload))
+	}))
+	defer server.Close()
+	s, err := Parse(server.URL+"/SKILL.md", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := Cache{Root: t.TempDir()}
+	first, err := cache.Ensure(s, nil, false)
+	if err != nil || !first.Refreshed {
+		t.Fatalf("initial HTTP cache fill: %+v %v", first, err)
+	}
+	unchanged, err := cache.Ensure(s, nil, true)
+	if err != nil || unchanged.Refreshed || unchanged.Revision != first.Revision || getRequests != 1 {
+		t.Fatalf("unchanged HTTP artifact downloaded again: %+v %v GET=%d", unchanged, err, getRequests)
+	}
+	etag = `"v2"`
+	payload = "two"
+	updated, err := cache.Ensure(s, nil, true)
+	if err != nil || !updated.Refreshed || updated.Revision == first.Revision || content(t, updated) != "two" || getRequests != 2 {
+		t.Fatalf("changed HTTP artifact not refreshed: %+v %v GET=%d", updated, err, getRequests)
+	}
+}
+
+func TestHTTPUpdateWithoutValidatorFallsBackToDownload(t *testing.T) {
+	enableInstaller(t)
+	getRequests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		getRequests++
+		w.Write([]byte("one"))
+	}))
+	defer server.Close()
+	s, err := Parse(server.URL+"/SKILL.md", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := Cache{Root: t.TempDir()}
+	first, err := cache.Ensure(s, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := cache.Ensure(s, nil, true)
+	if err != nil || !updated.Refreshed || updated.Revision == first.Revision || getRequests != 2 {
+		t.Fatalf("missing validator incorrectly skipped download: %+v %v GET=%d", updated, err, getRequests)
 	}
 }
 

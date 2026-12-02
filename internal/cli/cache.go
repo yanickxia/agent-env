@@ -66,11 +66,16 @@ func newCacheCmd() *cobra.Command {
 					fmt.Fprintf(cmd.OutOrStdout(), "# would update cache: %s\n", s.String())
 					continue
 				}
-				if _, err := cache.Ensure(s, nil, true); err != nil {
+				updated, err := cache.Ensure(s, nil, true)
+				if err != nil {
 					failures = append(failures, fmt.Sprintf("%s: %v", s.String(), err))
 					continue
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "# cache updated: %s\n", s.String())
+				if updated.Refreshed {
+					fmt.Fprintf(cmd.OutOrStdout(), "# cache updated: %s\n", s.String())
+				} else {
+					fmt.Fprintf(cmd.OutOrStdout(), "# cache unchanged: %s\n", s.String())
+				}
 			}
 			if len(sources) == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "# no cached remote sources; nothing to update")

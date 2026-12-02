@@ -107,6 +107,27 @@ func TestCacheOfflineReuseExplicitUpdateAndFailure(t *testing.T) {
 	assertOnlyCurrent(t, cache.entry(s))
 }
 
+func TestCacheUpdateSkipsUnchangedUpstream(t *testing.T) {
+	repo, s, cache := makeRepo(t)
+	first, err := cache.Ensure(s, nil, false)
+	if err != nil || !first.Refreshed {
+		t.Fatalf("initial cache fill: %+v %v", first, err)
+	}
+	unchanged, err := cache.Ensure(s, nil, true)
+	if err != nil || unchanged.Refreshed || unchanged.Revision != first.Revision || content(t, unchanged) != "one" {
+		t.Fatalf("unchanged upstream was downloaded again: %+v %v", unchanged, err)
+	}
+	commit(t, repo, "two")
+	updated, err := cache.Ensure(s, nil, true)
+	if err != nil || !updated.Refreshed || updated.Revision == first.Revision || content(t, updated) != "two" {
+		t.Fatalf("changed upstream was not refreshed: %+v %v", updated, err)
+	}
+	unchanged, err = cache.Ensure(s, nil, true)
+	if err != nil || unchanged.Refreshed || unchanged.Revision != updated.Revision || content(t, unchanged) != "two" {
+		t.Fatalf("new upstream revision was not reused: %+v %v", unchanged, err)
+	}
+}
+
 func TestConcurrentMissPublishesOneSnapshot(t *testing.T) {
 	_, s, cache := makeRepo(t)
 	var wg sync.WaitGroup
