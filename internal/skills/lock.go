@@ -10,9 +10,9 @@ import (
 	"github.com/yanickxia/agent-env/internal/sourcecache"
 )
 
-// SkillLock is the read-only view of the skills CLI lock file. agent-env never
-// writes it; it only reverse-maps a source to the skills it installed so prune
-// and ls know which directories belong to a source. Entries carry both the
+// SkillLock is the read view of the skills CLI lock file used to reverse-map a
+// source to its installed skills. Prune uses removeLockSkills for narrowly
+// scoped deletions after removing managed directories. Entries carry both the
 // normalized `source` and the original `sourceUrl` (the skills CLI normalizes
 // `owner/repo` out of a URL), so matching consults both.
 type SkillLock struct {

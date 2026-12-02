@@ -37,7 +37,7 @@ func addAllFlags(cmd *cobra.Command, f *allFlags) {
 	fl.BoolVar(&f.noInter2, "no-interactive", false, "alias for --non-interactive")
 	fl.BoolVar(&f.skipUnch, "skip-unchanged", false, "skills only: skip entries whose stamp matches the last apply (MCP ignores this)")
 	fl.BoolVar(&f.force, "force", false, "skills only: reinstall the entries owned by the current context even when stamps match (repo-level in a repo run, global with --no-repo; repairs interrupted installs); overrides --skip-unchanged, ignored by MCP")
-	fl.BoolVar(&f.prune, "prune", false, "skills only: after apply/dry-run, clean up stamped installs whose source is no longer active (repo-level in a repo run, global with --no-repo); manual installs are never touched. Ignored by MCP, whose managed regions are already fully replaced")
+	fl.BoolVar(&f.prune, "prune", false, "skills only: after apply/dry-run, clean up stamped installs from retired sources and deleted skills in active wildcard sources (repo-level in a repo run, global with --no-repo); manual installs are never touched. Ignored by MCP, whose managed regions are already fully replaced")
 	fl.BoolVar(&f.noRepo, "no-repo", false, "no repo context: skip .agent-env.toml discovery and install global entries only (mutually exclusive with --profile)")
 	fl.BoolVar(&f.allowHK, "allow-hooks", false, "skills only: run post_install hooks declared inline in .agent-env.toml (repo and ancestor directories); hooks from the global manifest always run. Ignored by MCP")
 }

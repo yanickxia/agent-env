@@ -84,6 +84,11 @@ type runner struct {
 	postInstallFailures   int
 	postInstallSkipped    int
 
+	// prunePreexistingStamps is captured before apply writes any new ownership.
+	// Active-source deletion may use only this pre-run set, never stamps written
+	// by the current run to retroactively claim historical lock entries.
+	prunePreexistingStamps map[string]bool
+
 	// hookShellName/hookShellPath memoize the shell chosen to run post_install
 	// hooks (see hookShells); hookShellResolved marks an attempted lookup, so an
 	// empty path means no shell was found.

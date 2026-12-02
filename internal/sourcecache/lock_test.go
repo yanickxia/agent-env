@@ -89,3 +89,40 @@ func TestInterruptedLegacyDirectoryDoesNotBlockDownload(t *testing.T) {
 		t.Fatal("legacy lock was removed")
 	}
 }
+
+func TestLookupSharedDoesNotCreateMissingCache(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "missing-cache")
+	cache := Cache{Root: root}
+	s := Source{URL: "https://github.com/example/repo.git"}
+	if _, _, err := cache.LookupShared(s); err == nil {
+		t.Fatal("missing read lease must fail closed")
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("read lookup created cache content: %v", err)
+	}
+}
+
+func TestLookupSharedBlocksWriterUntilClose(t *testing.T) {
+	_, s, cache := makeRepo(t)
+	if _, err := cache.Ensure(s, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	snap, found, err := cache.LookupShared(s)
+	if err != nil || !found {
+		t.Fatalf("shared lookup: found=%v err=%v", found, err)
+	}
+	lockPath := filepath.Join(cache.entry(s), ".lockfile")
+	if lock, err := acquireCacheLock(lockPath, 20*time.Millisecond); err == nil {
+		lock.Close()
+		snap.Close()
+		t.Fatal("writer acquired the cache while a read lease was held")
+	}
+	if err := snap.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := acquireCacheLock(lockPath, time.Second)
+	if err != nil {
+		t.Fatalf("writer did not acquire released cache: %v", err)
+	}
+	lock.Close()
+}

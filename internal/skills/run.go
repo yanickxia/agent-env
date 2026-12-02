@@ -78,6 +78,21 @@ func (r *runner) cmdApply() error {
 	}
 	r.computeEffectiveProfiles()
 	r.detectClaudeSymlink()
+	target := r.pruneTargetFor()
+	if r.f.Command == CmdApply {
+		unlock, err := acquireSkillsMutex(target.skillsDir)
+		if err != nil {
+			return fmt.Errorf("%s: acquire skills apply mutex: %w", config.Prog, err)
+		}
+		defer unlock()
+	}
+	if r.opts.Prune {
+		rows := (stamp.Store{Path: r.opts.StatePath}).List(target.stampScope)
+		r.prunePreexistingStamps = make(map[string]bool, len(rows))
+		for _, row := range rows {
+			r.prunePreexistingStamps[row.Source] = true
+		}
+	}
 	if err := r.processManifest(r.f.Command); err != nil {
 		return err
 	}
@@ -229,7 +244,7 @@ func (r *runner) processManifest(mode string) error {
 		// forcing a repo never re-runs the global installs. The signature is
 		// always computed so a normal apply can write it back afterwards.
 		entrySig := ""
-		if r.f.SkipUnchanged || entry.Global || r.opts.Force {
+		if r.f.SkipUnchanged || entry.Global || r.opts.Force || r.opts.Prune {
 			if entry.Global {
 				entrySig = stamp.Signature(signatureSource, agentsRaw, skillsRaw, entry.Mode, signatureScope, entry.Installer, entry.EnvRaw, "", "")
 			} else {
@@ -330,10 +345,12 @@ func (r *runner) processManifest(mode string) error {
 
 		// Global [user] stamps are refreshed on every apply so the next plain
 		// apply can skip. A narrowed run (--agent/--skill/--skills) must not
-		// write: the user signature describes the declared shape, not the
-		// narrowed install set, so writing would falsely mark it in sync.
-		writeStamp := r.f.SkipUnchanged
-		if entry.Global && len(r.f.Agents) == 0 && len(r.f.Skills) == 0 {
+		// write: the signature describes the declared shape, not the narrowed
+		// install set, so writing would falsely mark it in sync. A complete
+		// --prune apply also records project ownership for active-source cleanup.
+		unfilteredInstall := len(r.f.Agents) == 0 && len(r.f.Skills) == 0
+		writeStamp := r.f.SkipUnchanged || r.opts.Prune && unfilteredInstall
+		if entry.Global && unfilteredInstall {
 			writeStamp = true
 		}
 		if writeStamp && mode == CmdApply && (installedViaNpx || installedViaAiden) {

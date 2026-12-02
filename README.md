@@ -164,15 +164,16 @@ agent-env skills add NAME... [--dry-run]                     # 记录 + 安装�
 
 - 全局条目（profiles 含 `global`）由 chezmoi 91 钩子自动同步（全局 config 变化触发 `cd $HOME && agent-env skills apply --non-interactive --skip-unchanged`）。
 - 全局清单里的 repo 级条目需由 profiles 或 names 选择；没有 `.agent-env.toml` 也没有 `--profile` 时跳过并提示。直接写在 `.agent-env.toml` 的内联条目则自动启用，无需额外选择。
-- 全局条目的 `[user]` stamp 在**每次** apply/dry-run 都参与判定：匹配即跳过（打印 `# skip (unchanged): ... [user]`），未过滤的完整 apply 安装成功后写入，因此裸 `agent-env apply` 不会重跑已同步的全局条目。`--skip-unchanged` 现在只额外控制 **repo 级条目**的 `project` stamp（传了才读写），且只用于完整运行（与 `--agent`/`--skill` 组合报错；dry-run 永不写 stamp）。被 `--agent`/`--skill`/`--skills` 收窄的运行仍用全局 stamp 判定跳过，但安装后不写 stamp（签名描述声明的形状，而非收窄后的实际安装集）。
+- 全局条目的 `[user]` stamp 在**每次** apply/dry-run 都参与判定：匹配即跳过（打印 `# skip (unchanged): ... [user]`），未过滤的完整 apply 安装成功后写入，因此裸 `agent-env apply` 不会重跑已同步的全局条目。`--skip-unchanged` 现在只额外控制 **repo 级条目**的 `project` stamp（传了才读写），且只用于完整运行（与 `--agent`/`--skill` 组合报错；dry-run 永不写 stamp）。完整的 `--prune` apply 也会为成功安装的 repo 级条目写入 ownership stamp，供活跃 source 内的单 skill 清理使用。被 `--agent`/`--skill`/`--skills` 收窄的运行仍用全局 stamp 判定跳过，但安装后不写 stamp（签名描述声明的形状，而非收窄后的实际安装集）。
 - `--no-repo` 只用于 apply/dry-run：跳过 repo 发现、只装全局条目、静默排除 repo 级条目，且与 `--profile` 互斥；`list`/`profiles`/`resolve`/`status` 拒绝该 flag。chezmoi 91 钩子从 `$HOME` 运行、没有 repo 上下文，可用它显式声明这一点。
-- **`--force` 中断恢复**：强制重装所有活跃条目，忽略 stamp 判定——用于“安装中途退出导致 store 与 stamp 不一致”的自愈（例如 store 缺文件但 state.tsv 仍标记已装）。`--force` 优先于 `--skip-unchanged`（同传时 force 生效，不报错），可与 `--skill`/`--agent` 组合只重装子集；重装成功后写回 stamp，之后普通 apply 恢复 skip。MCP 无 stamp、天然幂等，`--force` 对其为 no-op。
-- **`--prune` 强制一致**：apply/dry-run 末尾清理“agent-env 装过、但当前上下文已不再活跃”的 skills（配置删除条目、改 profile、改 repo 选择都算）。作用域与 `--force` 对齐——repo run 只处理 `project:<repo_root>` stamp（删 `<repo>/.agents/skills/<skill>/`，并顺带删指向它的 `<repo>/.claude/skills/<skill>` symlink）；`--no-repo`（或从 `$HOME` 运行）只处理 `user` stamp（删 `~/.agents/skills/<skill>/`）。判定与删除规则：
-  - 只处理**有 stamp 的 source**：lock（repo run 用 `<repo>/skills-lock.json`，全局用 `~/.agents/.skill-lock.json`）反查该 source 装过哪些 skill；**lock 里有、stamp 里没有的 source = 手工 `npx skills add`，一律不碰**。
-  - 同名保护：若另一个**活跃** source 也提供同名 skill，保留目录（stamp 照删）。
+- **`--force` 中断恢复**：强制重装所有活跃条目，忽略 stamp 判定——用于“安装中途退出导致 store 与 stamp 不一致”的自愈（例如 store 缺文件但 state.tsv 仍标记已装）。`--force` 优先于 `--skip-unchanged`（同传时 force 生效，不报错），可与 `--skill`/`--agent` 组合只重装子集。全局 stamp 在完整 apply 后写回；repo 级 project stamp 由 `--skip-unchanged` 或完整 `--prune` 写回，单独 `--force` 不会补写。MCP 无 stamp、天然幂等，`--force` 对其为 no-op。
+- **`--prune` 强制一致**：apply/dry-run 末尾清理两类已托管内容：整个 source 已不再活跃（配置删除条目、改 profile、改 repo 选择），以及 source 仍活跃但 `skills = ["*"]` 中的某个 skill 已从源头删除。作用域与 `--force` 对齐——repo run 只处理 `project:<repo_root>` stamp（删 `<repo>/.agents/skills/<skill>/`，并顺带删指向它的 `<repo>/.claude/skills/<skill>` symlink）；`--no-repo`（或从 `$HOME` 运行）只处理 `user` stamp（删 `~/.agents/skills/<skill>/`）。判定与删除规则：
+  - 只处理**有 stamp 的 source**：lock（repo run 用 `<repo>/skills-lock.json`，全局用 `~/.agents/.skill-lock.json`）反查该 source 装过哪些 skill；**lock 里有、stamp 里没有的 source = 手工 `npx skills add`，一律不碰**。完整的 `--prune` apply 会在成功安装后补写 project stamp，但 active-source 删除只使用**本轮开始前已经存在**的 stamp：首轮只建立后续 ownership，不会追溯删除历史手工副本，第二轮起才可清理。dry-run 不写，因此只能依据已有 stamp 预览。
+  - 活跃 wildcard 的单 skill 清理只在**所有活跃 wildcard source 都能完成本地发现**时执行：本地目录直接读取，远端来源在只读 lease 下读取已有缓存，不为 prune 额外下载或创建缓存。缓存缺失、lease 冲突、插件显式路径、`skills.sh.json`、任一 SKILL.md frontmatter 无法可靠解析或发现结果不完整时打印 `active-source prune skipped`，并同时阻止退役 source 的目录删除，避免误伤同名 skill。
+  - 同名保护：若另一个**活跃** source 也提供同名 skill，保留目录（退役 source 的 stamp 照删）。wildcard source 的同名判断使用实际发现结果，不只看 lock 的单条 source 映射。
   - lock 无该 source 记录（从未记录 / 被清过 / 文件不存在）→ 只删 stamp 行，目录无法可靠定位则不删。
-  - lock 文件属 skills CLI，agent-env **只读不改**；残留 lock 条目可用 `npx skills remove` 清理。
-  - `dry-run --prune` 只打印 `would prune: ...` 清单，不删目录、不动 stamp；实跑打印 `pruned: ...` + 汇总；无过期时打印 `nothing to prune`。`--prune` 与 `--force` 可组合（force 重装活跃集 + prune 清理过期集）。剪枝后仍以完整清单的活跃集为准：`--agent`/`--skill` 只收窄安装集，不会让未重装的活跃条目被误判为过期而删除。
+  - lock 文件仍属 skills CLI；agent-env 只删除本次实际清理且 source 仍匹配的记录，保留其他 skill、`computedHash`、`dismissed` 等字段，dry-run 不改 lock。所有真实 agent-env skills apply（不只 `--prune`）共用同一 scope mutex；删除前会重新核对 ownership 并先隔离目录，写回时基于最新 lock 并检测并发变化。外部手工 `npx skills` 不参与这套互斥协议，不应与 `--prune` 并发执行。
+  - `dry-run --prune` 只打印 `would prune: ...` 清单，不删目录、不动 stamp 或 lock；实跑打印 `pruned: ...` + 汇总；无过期时打印 `nothing to prune`。`--prune` 与 `--force` 可组合（force 重装活跃集 + prune 清理过期集）。剪枝后仍以完整清单的活跃集为准：`--agent`/`--skill` 只收窄安装集，不会让未重装的活跃条目被误判为过期而删除。
 - **`--allow-hooks` 执行内联 post_install**：`.agent-env.toml`（含祖先目录）里声明的 `post_install` 默认跳过并提示，加此 flag 才执行；全局清单的 hook 不受影响。详见「post_install：补装依赖 CLI」。
 - 只读命令 `resolve`/`status` 需要 repo 配置或 `--profile`，且拒绝 `--skill`/`--skills`、`--skip-unchanged`、`--force`、`--prune`、`--allow-hooks`；`profiles`/`list` 拒绝一切过滤器。
 - `list` 只读 `[[installs]]`，忽略 `[[servers]]`。
@@ -239,7 +240,7 @@ agent-env apply -y                         # 把刷新后的内容安装到当�
 - **更新与安装分开**：`cache update` 无参数时刷新所有已缓存的来源，不依赖当前项目配置；可传多个 SOURCE。认证沿用当前环境和 Git 配置。更新前先通过 `git ls-remote`（Git 来源）或 `HEAD` 的 `ETag` / `Last-Modified`（直接下载 URL）探测上游版本；与缓存记录一致时直接跳过下载并打印 `# cache unchanged`，只有实际更新内容才打印 `# cache updated`。无法取得上游版本或探测失败时回退到完整更新，不会因优化而漏掉变更。旧缓存首次补充上游版本记录时会完整更新一次，之后相同版本即可跳过。新内容替换当前 skills，下一次 apply 的 stamp 会识别缓存版本变化，已同步的全局条目和启用了 `--skip-unchanged` 的项目条目也会重装。现有 `agent-env update` 仍只升级二进制。
 - **失败与并发**：技能提取完成后才替换当前缓存；更新失败返回非零并保留原内容，其他来源继续更新。同一来源通过操作系统文件锁串行化，安装期间也持锁，更新和清理会等待复制完成。Ctrl-C 或强制终止后锁自动释放；`.lockfile` 留在磁盘上不表示仍被锁定，不要手工删除它。旧 `.lock` 目录不会阻止新版重试。`prune` 通过缓存路径中的来源标识追踪旧 lock，因此无需保留历史副本。
 - **旧缓存迁移与清理**：旧版的完整仓库缓存会直接从本地提取 skills，成功后删除所有旧 snapshots、`.git` 和原仓库内容，不检查远端。`agent-env cache clean` 可一次迁移全部现有缓存并清理中断残留；普通 apply 也会在使用旧缓存时迁移。
-- **只读与来源追踪**：dry-run 不下载、不写缓存；命中时打印实际本地安装命令，未命中时打印原来源命令作为预览（apply 下载后会替换来源参数）。stamp 的 source 键仍为配置中的原来源；`prune` / `ls` 可识别 skills CLI lock 中的缓存路径，不修改安装器自己的 lock 文件。
+- **只读与来源追踪**：dry-run 不下载、不写缓存；命中时打印实际本地安装命令，未命中时打印原来源命令作为预览（apply 下载后会替换来源参数）。stamp 的 source 键仍为配置中的原来源；`prune` / `ls` 可识别 skills CLI lock 中的缓存路径。prune 只删除本次实际清理且 source 仍匹配的 lock 记录，不改写其他安装器字段。
 
 #### 查看缓存内容
 

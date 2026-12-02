@@ -13,8 +13,12 @@ func writeLockFile(t *testing.T, path string, bySource map[string][]string) {
 	t.Helper()
 	skills := map[string]map[string]string{}
 	for src, names := range bySource {
+		sourceType := "github"
+		if filepath.IsAbs(src) || strings.HasPrefix(src, ".") {
+			sourceType = "local"
+		}
 		for _, n := range names {
-			skills[n] = map[string]string{"source": src, "sourceType": "github"}
+			skills[n] = map[string]string{"source": src, "sourceType": sourceType}
 		}
 	}
 	body := map[string]any{"version": 3, "skills": skills, "dismissed": map[string]any{}}
